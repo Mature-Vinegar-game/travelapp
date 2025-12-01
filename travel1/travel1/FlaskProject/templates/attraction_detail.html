@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ attraction.name }} - 旅游网站</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <script src="https://api.map.baidu.com/api?v=3.0&ak={{ baidu_ak }}"></script>
+    <style>
+        #map-container {
+            height: 400px;
+            width: 100%;
+            border-radius: 8px;
+        }
+        .info-window {
+            padding: 10px;
+            max-width: 250px;
+        }
+        .info-window h6 {
+            margin-bottom: 5px;
+            color: #2c3e50;
+        }
+        .info-window p {
+            margin-bottom: 5px;
+            font-size: 0.9em;
+        }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg navbar-dark bg-primary">
+        <div class="container">
+            <a class="navbar-brand" href="{{ url_for('index') }}"><i class="fas fa-globe-americas"></i> 旅游网站</a>
+            <div class="navbar-nav me-auto">
+                <a class="nav-link" href="{{ url_for('index') }}"><i class="fas fa-home"></i> 首页</a>
+                <a class="nav-link" href="{{ url_for('attractions') }}"><i class="fas fa-map-marked-alt"></i> 景点导航</a>
+                <a class="nav-link" href="{{ url_for('hotels') }}"><i class="fas fa-hotel"></i> 酒店信息</a>
+            </div>
+            <div class="navbar-nav">
+                {% if session.user_id %}
+                <span class="navbar-text me-3"><i class="fas fa-user"></i> {{ session.username }}</span>
+                <a class="nav-link" href="{{ url_for('logout') }}"><i class="fas fa-sign-out-alt"></i> 退出</a>
+                {% else %}
+                <a class="nav-link" href="{{ url_for('login') }}"><i class="fas fa-sign-in-alt"></i> 登录</a>
+                {% endif %}
+            </div>
+        </div>
+    </nav>
+
+    <div class="container mt-4">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+        {% for category, message in messages %}
+        <div class="alert alert-{{ 'danger' if category == 'error' else 'success' }} alert-dismissible fade show">
+            <i class="fas fa-{{ 'exclamation-triangle' if category == 'error' else 'check-circle' }}"></i>
+            {{ message }}
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+        {% endfor %}
+        {% endif %}
+        {% endwith %}
+
+        <nav aria-label="breadcrumb" class="mb-4">
+            <ol class="breadcrumb">
+                <li class="breadcrumb-item"><a href="{{ url_for('index') }}">首页</a></li>
+                <li class="breadcrumb-item"><a href="{{ url_for('attractions') }}">景点导航</a></li>
+                <li class="breadcrumb-item active">{{ attraction.name }}</li>
+            </ol>
+        </nav>
+
+        <div class="row">
+            <!-- 左侧：景点信息 -->
+            <div class="col-lg-8">
+                <div class="card shadow-sm mb-4">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between align-items-start mb-3">
+                            <h1 class="card-title h2">{{ attraction.name }}</h1>
+                            <span class="badge bg-primary fs-6">{{ attraction.location }}</span>
+                        </div>
+
+                        <div class="mb-4">
+                            <p class="text-muted mb-2">
+                                <i class="fas fa-map-marker-alt"></i>
+                                <strong>地址：</strong>{{ attraction.address or '地址信息加载中...' }}
+                            </p>
+                            {% if attraction.latitude and attraction.longitude %}
+                            <p class="text-muted mb-0">
+                                <i class="fas fa-crosshairs"></i>
+                                <strong>坐标：</strong>{{ "%.6f"|format(attraction.latitude) }}, {{ "%.6f"|format(attraction.longitude) }}
+                            </p>
+                            {% endif %}
+                        </div>
+
+                        <div class="content mb-4">
+                            <h5 class="mb-3"><i class="fas fa-info-circle"></i> 景点介绍</h5>
+                            <div class="bg-light p-4 rounded">
+                                {% if attraction.content %}
+                                    {{ attraction.content|replace('\n', '<br>')|safe }}
+                                {% else %}
+                                    <p class="text-muted mb-0">景点详细介绍加载中...</p>
+                                {% endif %}
+                            </div>
+                        </div>
+
+                        <!-- 景点图片 -->
+                        {% if attraction.image_url %}
+                        <div class="mb-4">
+                            <h5 class="mb-3"><i class="fas fa-images"></i> 景点图片</h5>
+                            <img src="{{ attraction.image_url }}" class="img-fluid rounded" alt="{{ attraction.name }}">
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右侧：地图和操作 -->
+            <div class="col-lg-4">
+                <!-- 地图容器 -->
+                <div class="card shadow-sm mb-4">
+                    <div class="card-header bg-light">
+                        <h5 class="mb-0"><i class="fas fa-map"></i> 位置地图</h5>
+                    </div>
+                    <div class="card-body p-0">
+                        <div id="map-container"></div>
+                    </div>
+                    <div class="card-footer">
+                        <small class="text-muted">
+                            <i class="fas fa-sync-alt"></i> 数据来源：百度地图API
+                        </small>
+                    </div>
+                </div>
+
+                <!-- 操作按钮 -->
+                <div class="card shadow-sm">
+                    <div class="card-body">
+                        <h6 class="card-title mb-3"><i class="fas fa-compass"></i> 相关操作</h6>
+                        <div class="d-grid gap-2">
+                            <a href="{{ url_for('attractions') }}?location={{ attraction.location }}"
+                               class="btn btn-outline-primary">
+                                <i class="fas fa-arrow-left"></i> 返回景点列表
+                            </a>
+                            <a href="{{ url_for('hotels') }}?location={{ attraction.location }}"
+                               class="btn btn-primary">
+                                <i class="fas fa-hotel"></i> 查看附近酒店
+                            </a>
+                            <button class="btn btn-outline-success" onclick="shareAttraction()">
+                                <i class="fas fa-share-alt"></i> 分享景点
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 景点信息卡片 -->
+                <div class="card shadow-sm mt-4">
+                    <div class="card-body">
+                        <h6 class="card-title mb-3"><i class="fas fa-info-circle"></i> 景点信息</h6>
+                        <div class="row">
+                            <div class="col-6">
+                                <small class="text-muted">所在城市</small>
+                                <p class="mb-2"><strong>{{ attraction.location }}</strong></p>
+                            </div>
+                            <div class="col-6">
+                                <small class="text-muted">添加时间</small>
+                                <p class="mb-0"><strong>{{ attraction.created_at.strftime('%Y-%m-%d') }}</strong></p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <footer class="bg-dark text-light py-4 mt-5">
+        <div class="container text-center">
+            <p>&copy; 2024 旅游网站. 保留所有权利. | Powered by 百度地图API</p>
+        </div>
+    </footer>
+
+    <script>
+        // 初始化百度地图
+        function initMap() {
+            var map = new BMap.Map("map-container");
+
+            // 设置中心点和缩放级别
+            {% if attraction.latitude and attraction.longitude %}
+            var point = new BMap.Point({{ attraction.longitude }}, {{ attraction.latitude }});
+            map.centerAndZoom(point, 15);
+
+            // 添加标记
+            var marker = new BMap.Marker(point);
+            map.addOverlay(marker);
+
+            // 创建信息窗口内容
+            var infoContent = `
+                <div class="info-window">
+                    <h6>{{ attraction.name }}</h6>
+                    <p><i class="fas fa-map-marker-alt"></i> {{ attraction.address }}</p>
+                    <p class="text-muted"><small>数据来源：百度地图</small></p>
+                </div>
+            `;
+
+            // 添加信息窗口
+            var infoWindow = new BMap.InfoWindow(infoContent);
+            marker.addEventListener("click", function(){
+                this.openInfoWindow(infoWindow);
+            });
+
+            // 默认打开信息窗口
+            marker.openInfoWindow(infoWindow);
+            {% else %}
+            // 如果没有坐标，使用城市中心点
+            var point = new BMap.Point(116.404, 39.915);
+            map.centerAndZoom(point, 10);
+            map.addControl(new BMap.ScaleControl());
+            {% endif %}
+
+            // 添加地图控件
+            map.addControl(new BMap.NavigationControl());
+            map.addControl(new BMap.ScaleControl());
+            map.addControl(new BMap.OverviewMapControl());
+
+            // 启用滚轮缩放
+            map.enableScrollWheelZoom(true);
+
+            // 启用双击缩放
+            map.enableDoubleClickZoom(true);
+        }
+
+        // 分享功能
+        function shareAttraction() {
+            if (navigator.share) {
+                navigator.share({
+                    title: '{{ attraction.name }} - 旅游网站',
+                    text: '发现了一个很棒的景点：{{ attraction.name }}',
+                    url: window.location.href
+                })
+                .then(() => console.log('分享成功'))
+                .catch((error) => console.log('分享失败', error));
+            } else {
+                // 备用方案：复制链接
+                navigator.clipboard.writeText(window.location.href).then(function() {
+                    alert('链接已复制到剪贴板！');
+                }, function() {
+                    // 如果复制失败，显示链接
+                    prompt('请手动复制链接：', window.location.href);
+                });
+            }
+        }
+
+        // 页面加载后初始化地图
+        window.onload = initMap;
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
